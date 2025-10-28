@@ -1,0 +1,19 @@
+# Allowed GitHub Users
+# One username per line
+# Lines starting with # are comments
+# Inline comments are also supported
+
+# Core team members
+alice
+bob
+charlie
+
+# External contractors
+contractor1  # Has access until Q4 2024
+contractor2
+
+# Automated accounts
+bot-account
+ci-user
+
+# Add more users below:
