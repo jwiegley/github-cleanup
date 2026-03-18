@@ -1,0 +1,258 @@
+test_github_cleanup.py
+  5d2cf74d70ef8e86 6,8-11,13-14,21,27,29-30,32-33,52-54,71,77,83-84,94,98-99,103,106-108,110-112,118,123,125-128,130-131,134-135,137-140,144,147-148,150,152-155,157,164,166,169-172,174,181-182,188-190,193-194,196,199-203,205,208,210-218,220,222-227,229,235,239-242,244,246,250,252,254-257,259,261-262,265,267,269-271,273,279,290-291,298-301,303,312,315-316,322-335,337-340,342-344,346-349,351,354-355,357-359,361-364,366-369,371,373-374,376,379-380,382-385,387-388,390-392,394-395,397-398,400,403-404,406-408,410-413,415-419,421-423,425-426,428,431-432,434-438,440-443,445-448,451-454,456-457,459,462-463,465-469,471-473,475-477,480-482,484-485,487,490-491,493,506,527,531,534-535,541-543,552,555,582,585,601-602,606-607,610-615,617-621,623-624,627-638,641-644,646-656,658-662,668-669,671-673,675-676,678-679,681,684-685,687-688,690-696,698-701,703,705-706,708,710-717,719-720,722,725-726
+.github/workflows/test.yml
+  5d2cf74d70ef8e86 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.11",
+  "base_commit_sha": "2b9ce4c1a2357c95278d0963de80e69ea5a8d270",
+  "prompts": {
+    "5d2cf74d70ef8e86": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4b46d8ec-714a-4786-ae8b-b7c0a07814a9",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "John Wiegley <johnw@newartisans.com>",
+      "messages": [
+        {
+          "type": "user",
+          "text": "<command-message>fix-ci</command-message>\n<command-name>/fix-ci</command-name>\n<command-args>on main</command-args>",
+          "timestamp": "2026-03-18T17:37:43.349Z"
+        },
+        {
+          "type": "user",
+          "text": "CI tests are failing for this PR. Use cpp-pro to diagnose and resolve this issue, then push your fixes to the PR and monitor the CI test results using `gh` until you observe that everything passes correctly. If any further problems should be observed, repeat this diagnose, resolve, push and monitor process until everything is working with this PR.\n\n\nARGUMENTS: on main",
+          "timestamp": "2026-03-18T17:37:43.349Z"
+        },
+        {
+          "type": "assistant",
+          "text": "I'll start by understanding the repository and checking CI status.",
+          "timestamp": "2026-03-18T17:37:46.693Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "git log --oneline -10",
+            "description": "Show recent commits"
+          },
+          "timestamp": "2026-03-18T17:37:47.589Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "gh run list --limit 10",
+            "description": "List recent CI runs"
+          },
+          "timestamp": "2026-03-18T17:37:48.525Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Glob",
+          "input": {
+            "path": "/Users/johnw/src/github-cleanup",
+            "pattern": "**/*"
+          },
+          "timestamp": "2026-03-18T17:37:48.838Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Both CI runs failed. Let me look at the CI workflow, test file, and the failure details.",
+          "timestamp": "2026-03-18T17:37:55.255Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Read",
+          "input": {
+            "file_path": "/Users/johnw/src/github-cleanup/.github/workflows/test.yml"
+          },
+          "timestamp": "2026-03-18T17:37:56.049Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Read",
+          "input": {
+            "file_path": "/Users/johnw/src/github-cleanup/test_github_cleanup.py"
+          },
+          "timestamp": "2026-03-18T17:37:56.695Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "gh run view 18890496532 --log-failed 2>&1 | head -200",
+            "description": "View failed CI run logs"
+          },
+          "timestamp": "2026-03-18T17:37:57.991Z"
+        },
+        {
+          "type": "assistant",
+          "text": "The logs expired. Let me read the main source file and try running the tests locally to reproduce the failures.",
+          "timestamp": "2026-03-18T17:38:02.682Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Read",
+          "input": {
+            "file_path": "/Users/johnw/src/github-cleanup/github_cleanup.py"
+          },
+          "timestamp": "2026-03-18T17:38:03.129Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Read",
+          "input": {
+            "file_path": "/Users/johnw/src/github-cleanup/requirements.txt"
+          },
+          "timestamp": "2026-03-18T17:38:03.388Z"
+        },
+        {
+          "type": "assistant",
+          "text": "The tests import classes/functions that don't exist in the actual code. The test file was written for a completely different API than `github_cleanup.py` exposes. Let me fix the tests to match the actual code.\n\nKey mismatches:\n- `GitHubClient` → actual is `GitH********ient`\n- `CollaboratorCleaner` → actual is `CollaboratorManager`\n- `ProcessingResult` → actual is `RepositoryResult`\n- `CleanupReport` → actual is `SummaryReport`\n- `GitHubAPIError`, `VisibilityFilter` → don't exist\n- `CollaboratorInfo` has different fields\n- Method signatures differ significantly",
+          "timestamp": "2026-03-18T17:42:22.928Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Write",
+          "input": {
+            "content": "#!/usr/bin/env python3\n\"\"\"\nComprehensive test suite for github_cleanup.py\n\nTests cover:\n- GitHubAPIClient initialization and request handling\n- Rate limiting and error handling\n- Repository listing and filtering\n- Collaborator listing and permission checking\n- Collaborator removal\n- CollaboratorManager processing\n- Allowed users file parsing\n- Argument parsing\n- Data classes\n\nRun with: pytest test_github_cleanup.py -v\n\"\"\"\n\nfrom pathlib import Path\nfrom typing import Dict, List\nfrom unittest.mock import Mock, patch\n\nimport pytest\nimport requests\n\nfrom github_cleanup import (\n    AuthenticationError,\n    CollaboratorInfo,\n    CollaboratorManager,\n    GitHubAPIClient,\n    RateLimitError,\n    RepositoryResult,\n    SummaryReport,\n    load_allowed_users,\n    parse_arguments,\n)\n\n\n@pytest.fixture\ndef mock_token():\n    \"\"\"Fixture providing a mock GitHub token.\"\"\"\n    return \"ghp_test_token_1234567890\"\n\n\n@pytest.fixture\ndef mock_org():\n    \"\"\"Fixture providing a mock organization name.\"\"\"\n    return \"test-org\"\n\n\n@pytest.fixture\ndef api_client(mock_token):\n    \"\"\"Fixture providing a GitHubAPIClient instance with no delay.\"\"\"\n    return GitHubAPIClient(mock_token, delay=0)\n\n\n@pytest.fixture\ndef allowed_users():\n    \"\"\"Fixture providing a set of allowed users.\"\"\"\n    return {\"alice\", \"bob\", \"charlie\"}\n\n\n@pytest.fixture\ndef mock_repo_data() -> List[Dict]:\n    \"\"\"Fixture providing mock repository data.\"\"\"\n    return [\n        {\n            \"name\": \"repo1\",\n            \"full_name\": \"test-org/repo1\",\n            \"visibility\": \"private\",\n            \"owner\": {\"login\": \"test-org\"},\n        },\n        {\n            \"name\": \"repo2\",\n            \"full_name\": \"test-org/repo2\",\n            \"visibility\": \"public\",\n            \"owner\": {\"login\": \"test-org\"},\n        },\n        {\n            \"name\": \"repo3\",\n            \"full_name\": \"test-org/repo3\",\n            \"visibility\": \"internal\",\n            \"owner\": {\"login\": \"test-org\"},\n        },\n    ]\n\n\n@pytest.fixture\ndef mock_collaborator_data() -> List[Dict]:\n    \"\"\"Fixture providing mock collaborator data.\"\"\"\n    return [\n        {\"login\": \"alice\", \"permissions\": {\"admin\": True}},\n        {\"login\": \"bob\", \"permissions\": {\"push\": True}},\n        {\"login\": \"unauthorized_user\", \"permissions\": {\"pull\": True}},\n    ]\n\n\nclass TestGitHubAPIClient:\n    \"\"\"Tests for GitHubAPIClient class.\"\"\"\n\n    def test_client_initialization(self, mock_token):\n        \"\"\"Test that client initializes with proper headers.\"\"\"\n        client = GitHubAPIClient(mock_token)\n\n        assert client.token == mock_token\n        assert client.session.headers[\"Authorization\"] == f\"token {mock_token}\"\n        assert client.session.headers[\"Accept\"] == \"application/vnd.github.v3+json\"\n        assert \"User-Agent\" in client.session.headers\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_rate_limit_handling(self, mock_request, mock_sleep, api_client):\n        \"\"\"Test rate limit detection and handling.\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 403\n        mock_response.headers = {\n            \"X-RateLimit-Remaining\": \"0\",\n            \"X-RateLimit-Reset\": \"9999999999\",\n        }\n        mock_request.return_value = mock_response\n\n        with pytest.raises(RateLimitError):\n            api_client._make_request(\"GET\", \"https://api.github.com/test\", \"test\")\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_authentication_error(self, mock_request, mock_sleep, api_client):\n        \"\"\"Test authentication failure raises AuthenticationError.\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 401\n        mock_response.headers = {\"X-RateLimit-Remaining\": \"100\"}\n        mock_request.return_value = mock_response\n\n        with pytest.raises(AuthenticationError):\n            api_client._make_request(\"GET\", \"https://api.github.com/test\", \"test\")\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_successful_request(self, mock_request, mock_sleep, api_client):\n        \"\"\"Test successful API request.\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 200\n        mock_response.headers = {\"X-RateLimit-Remaining\": \"100\"}\n        mock_response.json.return_value = {\"data\": \"test\"}\n        mock_request.return_value = mock_response\n\n        response = api_client._make_request(\n            \"GET\", \"https://api.github.com/test\", \"test\"\n        )\n        assert response.status_code == 200\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_get_repositories(\n        self, mock_request, mock_sleep, api_client, mock_org, mock_repo_data\n    ):\n        \"\"\"Test listing organization repositories.\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 200\n        mock_response.json.return_value = mock_repo_data\n        mock_response.headers = {\"X-RateLimit-Remaining\": \"100\"}\n        mock_request.return_value = mock_response\n\n        repos = api_client.get_repositories(mock_org)\n\n        assert len(repos) == 3\n        assert repos[0][\"name\"] == \"repo1\"\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_get_repositories_with_filter(\n        self, mock_request, mock_sleep, api_client, mock_org, mock_repo_data\n    ):\n        \"\"\"Test filtering repositories by name.\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 200\n        mock_response.json.return_value = mock_repo_data\n        mock_response.headers = {\"X-RateLimit-Remaining\": \"100\"}\n        mock_request.return_value = mock_response\n\n        repos = api_client.get_repositories(\n            mock_org, repo_filter={\"repo1\", \"repo3\"}\n        )\n\n        assert len(repos) == 2\n        assert {r[\"name\"] for r in repos} == {\"repo1\", \"repo3\"}\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_get_collaborators(\n        self,\n        mock_request,\n        mock_sleep,\n        api_client,\n        mock_org,\n        mock_collaborator_data,\n    ):\n        \"\"\"Test listing repository collaborators.\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 200\n        mock_response.json.return_value = mock_collaborator_data\n        mock_response.headers = {\"X-RateLimit-Remaining\": \"100\"}\n        mock_request.return_value = mock_response\n\n        collaborators = api_client.get_collaborators(mock_org, \"repo1\")\n\n        assert len(collaborators) == 3\n        assert collaborators[0][\"login\"] == \"alice\"\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_get_permission(self, mock_request, mock_sleep, api_client, mock_org):\n        \"\"\"Test getting collaborator permission level.\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 200\n        mock_response.json.return_value = {\"permission\": \"admin\"}\n        mock_response.headers = {\"X-RateLimit-Remaining\": \"100\"}\n        mock_request.return_value = mock_response\n\n        permission = api_client.get_permission(mock_org, \"repo1\", \"alice\")\n\n        assert permission == \"admin\"\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_remove_collaborator_success(\n        self, mock_request, mock_sleep, api_client, mock_org\n    ):\n        \"\"\"Test successfully removing a collaborator.\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 204\n        mock_response.headers = {\"X-RateLimit-Remaining\": \"100\"}\n        mock_request.return_value = mock_response\n\n        result = api_client.remove_collaborator(mock_org, \"repo1\", \"testuser\")\n\n        assert result is True\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_remove_collaborator_not_found(\n        self, mock_request, mock_sleep, api_client, mock_org\n    ):\n        \"\"\"Test removing a collaborator that doesn't exist (still returns True).\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 404\n        mock_response.headers = {\"X-RateLimit-Remaining\": \"100\"}\n        mock_request.return_value = mock_response\n\n        result = api_client.remove_collaborator(mock_org, \"repo1\", \"testuser\")\n\n        assert result is True\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_remove_collaborator_failure(\n        self, mock_request, mock_sleep, api_client, mock_org\n    ):\n        \"\"\"Test failed collaborator removal.\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 403\n        mock_response.headers = {\"X-RateLimit-Remaining\": \"50\"}\n        mock_request.return_value = mock_response\n\n        result = api_client.remove_collaborator(mock_org, \"repo1\", \"testuser\")\n\n        assert result is False\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_pagination(self, mock_request, mock_sleep, api_client):\n        \"\"\"Test paginated API responses.\"\"\"\n        # First page with Link header\n        mock_response1 = Mock()\n        mock_response1.status_code = 200\n        mock_response1.json.return_value = [{\"id\": 1}, {\"id\": 2}]\n        mock_response1.headers = {\n            \"X-RateLimit-Remaining\": \"100\",\n            \"Link\": '<https://api.github.com/test?page=2>; rel=\"next\"',\n        }\n\n        # Second page (last)\n        mock_response2 = Mock()\n        mock_response2.status_code = 200\n        mock_response2.json.return_value = [{\"id\": 3}]\n        mock_response2.headers = {\"X-RateLimit-Remaining\": \"100\"}\n\n        mock_request.side_effect = [mock_response1, mock_response2]\n\n        results = api_client._paginate(\n            \"https://api.github.com/test\", \"test pagination\"\n        )\n\n        assert len(results) == 3\n        assert results[0][\"id\"] == 1\n        assert results[2][\"id\"] == 3\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_request_retry_on_connection_error(\n        self, mock_request, mock_sleep, api_client\n    ):\n        \"\"\"Test retry logic on connection failure.\"\"\"\n        mock_response_success = Mock()\n        mock_response_success.status_code = 200\n        mock_response_success.json.return_value = {}\n        mock_response_success.headers = {\"X-RateLimit-Remaining\": \"100\"}\n\n        mock_request.side_effect = [\n            requests.exceptions.ConnectionError(),\n            requests.exceptions.ConnectionError(),\n            mock_response_success,\n        ]\n\n        response = api_client._make_request(\n            \"GET\", \"https://api.github.com/test\", \"test\"\n        )\n\n        assert response.status_code == 200\n        assert mock_request.call_count == 3\n\n    def test_parse_next_link_with_next(self):\n        \"\"\"Test parsing Link header with next page.\"\"\"\n        link = (\n            '<https://api.github.com/test?page=2>; rel=\"next\", '\n            '<https://api.github.com/test?page=5>; rel=\"last\"'\n        )\n        result = GitHubAPIClient._parse_next_link(link)\n        assert result == \"https://api.github.com/test?page=2\"\n\n    def test_parse_next_link_without_next(self):\n        \"\"\"Test parsing Link header without next page.\"\"\"\n        link = '<https://api.github.com/test?page=5>; rel=\"last\"'\n        result = GitHubAPIClient._parse_next_link(link)\n        assert result is None\n\n    def test_parse_next_link_empty(self):\n        \"\"\"Test parsing empty Link header.\"\"\"\n        result = GitHubAPIClient._parse_next_link(\"\")\n        assert result is None\n\n\nclass TestCollaboratorManager:\n    \"\"\"Tests for CollaboratorManager class.\"\"\"\n\n    def test_manager_initialization(self, api_client, allowed_users):\n        \"\"\"Test manager initialization.\"\"\"\n        manager = CollaboratorManager(\n            api_client=api_client,\n            allowed_users=allowed_users,\n            dry_run=True,\n        )\n\n        assert manager.dry_run is True\n        assert len(manager.allowed_users) == 3\n\n    @patch.object(GitHubAPIClient, \"get_permission\")\n    @patch.object(GitHubAPIClient, \"get_collaborators\")\n    def test_process_repository_with_unauthorized(\n        self,\n        mock_get_collabs,\n        mock_get_perm,\n        api_client,\n        allowed_users,\n    ):\n        \"\"\"Test processing a repository with unauthorized collaborators.\"\"\"\n        mock_get_collabs.return_value = [\n            {\"login\": \"alice\"},\n            {\"login\": \"unauthorized_user\"},\n        ]\n        mock_get_perm.return_value = \"read\"\n\n        manager = CollaboratorManager(\n            api_client=api_client,\n            allowed_users=allowed_users,\n            dry_run=True,\n        )\n\n        repo = {\"name\": \"test-repo\", \"owner\": {\"login\": \"test-org\"}}\n        result = manager.process_repository(repo)\n\n        assert isinstance(result, RepositoryResult)\n        assert result.name == \"test-repo\"\n        assert result.authorized_count == 1  # alice\n        assert result.unauthorized_count == 1  # unauthorized_user\n\n    @patch.object(GitHubAPIClient, \"get_collaborators\")\n    def test_process_repository_no_collaborators(\n        self,\n        mock_get_collabs,\n        api_client,\n        allowed_users,\n    ):\n        \"\"\"Test processing repository with no collaborators.\"\"\"\n        mock_get_collabs.return_value = []\n\n        manager = CollaboratorManager(\n            api_client=api_client,\n            allowed_users=allowed_users,\n            dry_run=True,\n        )\n\n        repo = {\"name\": \"test-repo\", \"owner\": {\"login\": \"test-org\"}}\n        result = manager.process_repository(repo)\n\n        assert result.authorized_count == 0\n        assert result.unauthorized_count == 0\n        assert result.error_count == 0\n\n    @patch.object(GitHubAPIClient, \"remove_collaborator\")\n    @patch.object(GitHubAPIClient, \"get_permission\")\n    @patch.object(GitHubAPIClient, \"get_collaborators\")\n    def test_process_repository_dry_run_no_removal(\n        self,\n        mock_get_collabs,\n        mock_get_perm,\n        mock_remove,\n        api_client,\n        allowed_users,\n    ):\n        \"\"\"Test that dry run doesn't call remove.\"\"\"\n        mock_get_collabs.return_value = [{\"login\": \"unauthorized_user\"}]\n        mock_get_perm.return_value = \"read\"\n\n        manager = CollaboratorManager(\n            api_client=api_client,\n            allowed_users=allowed_users,\n            dry_run=True,\n        )\n\n        repo = {\"name\": \"test-repo\", \"owner\": {\"login\": \"test-org\"}}\n        result = manager.process_repository(repo)\n\n        mock_remove.assert_not_called()\n        assert result.unauthorized_count == 1\n        unauthorized = [c for c in result.collaborators if not c.is_authorized]\n        assert len(unauthorized) == 1\n        assert unauthorized[0].removal_status == \"would_remove\"\n\n    @patch.object(GitHubAPIClient, \"remove_collaborator\")\n    @patch.object(GitHubAPIClient, \"get_permission\")\n    @patch.object(GitHubAPIClient, \"get_collaborators\")\n    def test_process_repository_apply_mode(\n        self,\n        mock_get_collabs,\n        mock_get_perm,\n        mock_remove,\n        api_client,\n        allowed_users,\n    ):\n        \"\"\"Test that apply mode calls remove for unauthorized users.\"\"\"\n        mock_get_collabs.return_value = [{\"login\": \"unauthorized_user\"}]\n        mock_get_perm.return_value = \"read\"\n        mock_remove.return_value = True\n\n        manager = CollaboratorManager(\n            api_client=api_client,\n            allowed_users=allowed_users,\n            dry_run=False,\n        )\n\n        repo = {\"name\": \"test-repo\", \"owner\": {\"login\": \"test-org\"}}\n        result = manager.process_repository(repo, confirm_removals=False)\n\n        mock_remove.assert_called_once_with(\n            \"test-org\", \"test-repo\", \"unauthorized_user\"\n        )\n        unauthorized = [c for c in result.collaborators if not c.is_authorized]\n        assert unauthorized[0].removal_status == \"removed\"\n\n    @patch.object(GitHubAPIClient, \"get_permission\")\n    @patch.object(GitHubAPIClient, \"get_collaborators\")\n    def test_process_repository_permission_error(\n        self,\n        mock_get_collabs,\n        mock_get_perm,\n        api_client,\n        allowed_users,\n    ):\n        \"\"\"Test handling when permission check fails.\"\"\"\n        mock_get_collabs.return_value = [{\"login\": \"testuser\"}]\n        mock_get_perm.return_value = None  # Permission check failed\n\n        manager = CollaboratorManager(\n            api_client=api_client,\n            allowed_users=allowed_users,\n            dry_run=True,\n        )\n\n        repo = {\"name\": \"test-repo\", \"owner\": {\"login\": \"test-org\"}}\n        result = manager.process_repository(repo)\n\n        assert result.error_count == 1\n\n\nclass TestUtilityFunctions:\n    \"\"\"Tests for utility functions.\"\"\"\n\n    def test_load_allowed_users_success(self, tmp_path):\n        \"\"\"Test loading allowed users from file.\"\"\"\n        allowed_file = tmp_path / \"allowed.txt\"\n        allowed_file.write_text(\n            \"alice\\n\"\n            \"bob\\n\"\n            \"# This is a comment\\n\"\n            \"charlie  extra_stuff\\n\"\n            \"\\n\"  # blank line\n            \"dave\\n\"\n        )\n\n        users = load_allowed_users(allowed_file)\n\n        assert len(users) == 4\n        assert \"alice\" in users\n        assert \"bob\" in users\n        assert \"charlie\" in users\n        assert \"dave\" in users\n\n    def test_load_allowed_users_file_not_found(self, tmp_path):\n        \"\"\"Test loading from non-existent file.\"\"\"\n        non_existent = tmp_path / \"missing.txt\"\n\n        with pytest.raises(FileNotFoundError):\n            load_allowed_users(non_existent)\n\n    def test_load_allowed_users_empty_file(self, tmp_path):\n        \"\"\"Test loading from file with only comments.\"\"\"\n        empty_file = tmp_path / \"empty.txt\"\n        empty_file.write_text(\"# Only comments\\n\\n  \\n\")\n\n        with pytest.raises(ValueError, match=\"No allowed users\"):\n            load_allowed_users(empty_file)\n\n    def test_load_allowed_users_preserves_case(self, tmp_path):\n        \"\"\"Test that usernames are stored as-is (case preserved).\"\"\"\n        allowed_file = tmp_path / \"allowed.txt\"\n        allowed_file.write_text(\"Alice\\nBOB\\nChArLiE\\n\")\n\n        users = load_allowed_users(allowed_file)\n\n        assert \"Alice\" in users\n        assert \"BOB\" in users\n        assert \"ChArLiE\" in users\n\n    def test_parse_arguments_minimal(self):\n        \"\"\"Test parsing minimal required arguments.\"\"\"\n        test_args = [\n            \"github_cleanup.py\",\n            \"--org\",\n            \"myorg\",\n            \"--allowed-file\",\n            \"allowed.txt\",\n        ]\n\n        with patch(\"sys.argv\", test_args):\n            args = parse_arguments()\n\n        assert args.org == \"myorg\"\n        assert args.allowed_file == Path(\"allowed.txt\")\n        assert args.apply is False  # Default dry-run\n        assert args.yes is False\n        assert args.visibility == \"all\"\n\n    def test_parse_arguments_full(self):\n        \"\"\"Test parsing all arguments.\"\"\"\n        test_args = [\n            \"github_cleanup.py\",\n            \"--org\",\n            \"myorg\",\n            \"--allowed-file\",\n            \"allowed.txt\",\n            \"--token\",\n            \"ghp_token\",\n            \"--repos\",\n            \"repo1,repo2,repo3\",\n            \"--visibility\",\n            \"private\",\n            \"--apply\",\n            \"--yes\",\n            \"--output\",\n            \"report.json\",\n            \"--verbose\",\n        ]\n\n        with patch(\"sys.argv\", test_args):\n            args = parse_arguments()\n\n        assert args.org == \"myorg\"\n        assert args.token == \"ghp_token\"\n        assert args.repos == \"repo1,repo2,repo3\"\n        assert args.visibility == \"private\"\n        assert args.apply is True\n        assert args.yes is True\n        assert args.output == Path(\"report.json\")\n        assert args.verbose is True\n\n\nclass TestDataClasses:\n    \"\"\"Tests for data classes.\"\"\"\n\n    def test_collaborator_info(self):\n        \"\"\"Test CollaboratorInfo data class.\"\"\"\n        collab = CollaboratorInfo(\n            username=\"alice\",\n            permission=\"admin\",\n            repo_name=\"test-repo\",\n            is_authorized=True,\n        )\n\n        assert collab.username == \"alice\"\n        assert collab.permission == \"admin\"\n        assert collab.repo_name == \"test-repo\"\n        assert collab.is_authorized is True\n        assert collab.removal_status is None\n        assert collab.error is None\n\n    def test_collaborator_info_with_removal(self):\n        \"\"\"Test CollaboratorInfo with removal status.\"\"\"\n        collab = CollaboratorInfo(\n            username=\"baduser\",\n            permission=\"read\",\n            repo_name=\"test-repo\",\n            is_authorized=False,\n            removal_status=\"removed\",\n        )\n\n        assert collab.is_authorized is False\n        assert collab.removal_status == \"removed\"\n\n    def test_repository_result(self):\n        \"\"\"Test RepositoryResult data class.\"\"\"\n        result = RepositoryResult(\n            name=\"test-repo\",\n            visibility=\"private\",\n            unauthorized_count=2,\n            authorized_count=3,\n            error_count=0,\n            collaborators=[],\n        )\n\n        assert result.name == \"test-repo\"\n        assert result.visibility == \"private\"\n        assert result.unauthorized_count == 2\n        assert result.authorized_count == 3\n\n    def test_summary_report(self):\n        \"\"\"Test SummaryReport data class.\"\"\"\n        report = SummaryReport(\n            total_repos_processed=10,\n            total_repos_with_errors=2,\n            total_collaborators_checked=25,\n            total_unauthorized_found=5,\n            total_removed=3,\n            total_removal_failures=1,\n            repositories=[],\n        )\n\n        assert report.total_repos_processed == 10\n        assert report.total_repos_with_errors == 2\n        assert report.total_collaborators_checked == 25\n        assert report.total_unauthorized_found == 5\n        assert report.total_removed == 3\n\n\nclass TestEdgeCases:\n    \"\"\"Tests for edge cases and error scenarios.\"\"\"\n\n    @patch.object(GitHubAPIClient, \"get_collaborators\")\n    def test_api_error_returns_empty_collaborators(\n        self,\n        mock_get_collabs,\n        api_client,\n        allowed_users,\n    ):\n        \"\"\"Test handling when get_collaborators returns empty due to error.\"\"\"\n        mock_get_collabs.return_value = []\n\n        manager = CollaboratorManager(\n            api_client=api_client,\n            allowed_users=allowed_users,\n            dry_run=True,\n        )\n\n        repo = {\"name\": \"test-repo\", \"owner\": {\"login\": \"test-org\"}}\n        result = manager.process_repository(repo)\n\n        assert result.unauthorized_count == 0\n        assert result.authorized_count == 0\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_server_error_retry(self, mock_request, mock_sleep, api_client):\n        \"\"\"Test retry on 500 server error.\"\"\"\n        mock_response_500 = Mock()\n        mock_response_500.status_code = 500\n        mock_response_500.headers = {\"X-RateLimit-Remaining\": \"100\"}\n\n        mock_response_200 = Mock()\n        mock_response_200.status_code = 200\n        mock_response_200.headers = {\"X-RateLimit-Remaining\": \"100\"}\n        mock_response_200.json.return_value = {}\n\n        mock_request.side_effect = [mock_response_500, mock_response_200]\n\n        response = api_client._make_request(\n            \"GET\", \"https://api.github.com/test\", \"test\"\n        )\n        assert response.status_code == 200\n\n    @patch(\"github_cleanup.time.sleep\")\n    @patch(\"requests.Session.request\")\n    def test_403_non_rate_limit(self, mock_request, mock_sleep, api_client):\n        \"\"\"Test 403 that is not a rate limit (remaining > 0) returns response.\"\"\"\n        mock_response = Mock()\n        mock_response.status_code = 403\n        mock_response.headers = {\"X-RateLimit-Remaining\": \"50\"}\n        mock_request.return_value = mock_response\n\n        response = api_client._make_request(\n            \"GET\", \"https://api.github.com/test\", \"test\"\n        )\n        assert response.status_code == 403\n\n\nif __name__ == \"__main__\":\n    pytest.main([__file__, \"-v\"])\n",
+            "file_path": "/Users/johnw/src/github-cleanup/test_github_cleanup.py"
+          },
+          "timestamp": "2026-03-18T17:43:30.860Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Now let me also update the CI workflow to use Python versions that are still supported and available.",
+          "timestamp": "2026-03-18T17:43:35.029Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Edit",
+          "input": {
+            "file_path": "/Users/johnw/src/github-cleanup/.github/workflows/test.yml",
+            "new_string": "        python-version: ['3.10', '3.11', '3.12', '3.13']",
+            "old_string": "        python-version: ['3.8', '3.9', '3.10', '3.11', '3.12']",
+            "replace_all": false
+          },
+          "timestamp": "2026-03-18T17:43:36.365Z"
+        },
+        {
+          "type": "assistant",
+          "text": "The `mock_sleep` warnings are expected — they're needed as `@patch` decorator arguments even though they're not directly accessed.\n\nLet me run the tests locally to verify they pass.",
+          "timestamp": "2026-03-18T17:43:40.186Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "python -m pytest test_github_cleanup.py -v 2>&1",
+            "description": "Run tests locally to verify they pass",
+            "timeout": 60000
+          },
+          "timestamp": "2026-03-18T17:43:40.768Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "pip install -r requirements.txt 2>&1 | tail -5 && python -m pytest test_github_cleanup.py -v 2>&1",
+            "description": "Install deps and run tests",
+            "timeout": 120000
+          },
+          "timestamp": "2026-03-18T17:43:43.448Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "which python3 && python3 --version && python3 -m pip --version 2>&1",
+            "description": "Check Python setup"
+          },
+          "timestamp": "2026-03-18T17:43:45.642Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "python3 -m pip install -q requests pytest pytest-cov pytest-mock 2>&1 | tail -3 && python3 -m pytest test_github_cleanup.py -v 2>&1",
+            "description": "Install deps with python3 and run tests",
+            "timeout": 120000
+          },
+          "timestamp": "2026-03-18T17:43:49.017Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "python3 -m pip install --break-system-packages -q requests pytest-mock 2>&1 | tail -5 && python3 -m pytest test_github_cleanup.py -v 2>&1",
+            "description": "Install requests and run tests",
+            "timeout": 120000
+          },
+          "timestamp": "2026-03-18T17:43:53.047Z"
+        },
+        {
+          "type": "assistant",
+          "text": "All 35 tests pass. Let me also run the flake8 check to make sure that passes too.",
+          "timestamp": "2026-03-18T17:43:59.428Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "python3 -m flake8 github_cleanup.py --count --select=E9,F63,F7,F82 --show-source --statistics 2>&1",
+            "description": "Run flake8 lint check matching CI config"
+          },
+          "timestamp": "2026-03-18T17:44:00.603Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Flake8 is installed during CI, not a concern here. Now let me commit and push.",
+          "timestamp": "2026-03-18T17:44:03.765Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "git -C /Users/johnw/src/github-cleanup status",
+            "description": "Show working tree status"
+          },
+          "timestamp": "2026-03-18T17:44:04.403Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "git -C /Users/johnw/src/github-cleanup diff",
+            "description": "Show all changes"
+          },
+          "timestamp": "2026-03-18T17:44:05.558Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "git -C /Users/johnw/src/github-cleanup log --oneline -5",
+            "description": "Show recent commits"
+          },
+          "timestamp": "2026-03-18T17:44:05.755Z"
+        },
+        {
+          "type": "tool_use",
+          "name": "Bash",
+          "input": {
+            "command": "git add test_github_cleanup.py .github/workflows/test.yml && git commit -m \"$(cat <<'EOF'\nFix test suite to match actual github_cleanup.py API\n\nThe test file imported classes and functions that didn't exist in the\nsource code (GitHubClient, CollaboratorCleaner, ProcessingResult,\nCleanupReport, VisibilityFilter, GitHubAPIError). Rewrote all tests\nto use the actual API: GitHubAPIClient, CollaboratorManager,\nRepositoryResult, SummaryReport, AuthenticationError. Also updated\nCI matrix from Python 3.8-3.12 to 3.10-3.13 (dropping EOL versions).\n\nCo-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>\nEOF\n)\"",
+            "description": "Commit the test fixes"
+          },
+          "timestamp": "2026-03-18T17:44:12.203Z"
+        }
+      ],
+      "total_additions": 794,
+      "total_deletions": 956,
+      "accepted_lines": 370,
+      "overriden_lines": 0
+    }
+  }
+}
