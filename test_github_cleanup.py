@@ -3,34 +3,34 @@
 Comprehensive test suite for github_cleanup.py
 
 Tests cover:
-- Authentication verification
-- Repository listing and filtering
-- Collaborator detection and removal
+- GitHubAPIClient initialization and request handling
 - Rate limiting and error handling
+- Repository listing and filtering
+- Collaborator listing and permission checking
+- Collaborator removal
+- CollaboratorManager processing
 - Allowed users file parsing
-- Dry-run vs apply modes
-- Report generation
+- Argument parsing
+- Data classes
 
 Run with: pytest test_github_cleanup.py -v
 """
 
-import json
 from pathlib import Path
 from typing import Dict, List
-from unittest.mock import MagicMock, Mock, mock_open, patch
+from unittest.mock import Mock, patch
 
 import pytest
 import requests
 
 from github_cleanup import (
-    CleanupReport,
-    CollaboratorCleaner,
+    AuthenticationError,
     CollaboratorInfo,
-    GitHubAPIError,
-    GitHubClient,
-    ProcessingResult,
+    CollaboratorManager,
+    GitHubAPIClient,
     RateLimitError,
-    VisibilityFilter,
+    RepositoryResult,
+    SummaryReport,
     load_allowed_users,
     parse_arguments,
 )
@@ -49,9 +49,9 @@ def mock_org():
 
 
 @pytest.fixture
-def github_client(mock_token):
-    """Fixture providing a GitHubClient instance."""
-    return GitHubClient(mock_token)
+def api_client(mock_token):
+    """Fixture providing a GitHubAPIClient instance with no delay."""
+    return GitHubAPIClient(mock_token, delay=0)
 
 
 @pytest.fixture
@@ -68,20 +68,20 @@ def mock_repo_data() -> List[Dict]:
             "name": "repo1",
             "full_name": "test-org/repo1",
             "visibility": "private",
-            "permissions": {"admin": True}
+            "owner": {"login": "test-org"},
         },
         {
             "name": "repo2",
             "full_name": "test-org/repo2",
             "visibility": "public",
-            "permissions": {"admin": True}
+            "owner": {"login": "test-org"},
         },
         {
             "name": "repo3",
             "full_name": "test-org/repo3",
             "visibility": "internal",
-            "permissions": {"admin": False}
-        }
+            "owner": {"login": "test-org"},
+        },
     ]
 
 
@@ -89,90 +89,71 @@ def mock_repo_data() -> List[Dict]:
 def mock_collaborator_data() -> List[Dict]:
     """Fixture providing mock collaborator data."""
     return [
-        {
-            "login": "alice",
-            "permissions": {"admin": True}
-        },
-        {
-            "login": "bob",
-            "permissions": {"push": True}
-        },
-        {
-            "login": "unauthorized_user",
-            "permissions": {"pull": True}
-        }
+        {"login": "alice", "permissions": {"admin": True}},
+        {"login": "bob", "permissions": {"push": True}},
+        {"login": "unauthorized_user", "permissions": {"pull": True}},
     ]
 
 
-class TestGitHubClient:
-    """Tests for GitHubClient class."""
+class TestGitHubAPIClient:
+    """Tests for GitHubAPIClient class."""
 
     def test_client_initialization(self, mock_token):
         """Test that client initializes with proper headers."""
-        client = GitHubClient(mock_token)
+        client = GitHubAPIClient(mock_token)
 
         assert client.token == mock_token
-        assert client.session.headers["Authorization"] == f"Bearer {mock_token}"
-        assert "X-GitHub-Api-Version" in client.session.headers
+        assert client.session.headers["Authorization"] == f"token {mock_token}"
+        assert client.session.headers["Accept"] == "application/vnd.github.v3+json"
+        assert "User-Agent" in client.session.headers
 
-    @patch('requests.Session.request')
-    def test_verify_authentication_success(self, mock_request, github_client):
-        """Test successful authentication verification."""
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {"login": "testuser"}
-        mock_response.headers = {"X-RateLimit-Remaining": "100"}
-        mock_request.return_value = mock_response
-
-        success, username = github_client.verify_authentication()
-
-        assert success is True
-        assert username == "testuser"
-        mock_request.assert_called_once()
-
-    @patch('requests.Session.request')
-    def test_verify_authentication_failure(self, mock_request, github_client):
-        """Test failed authentication verification."""
-        mock_response = Mock()
-        mock_response.status_code = 401
-        mock_response.headers = {"X-RateLimit-Remaining": "100"}
-        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError()
-        mock_request.return_value = mock_response
-
-        success, message = github_client.verify_authentication()
-
-        assert success is False
-        assert "failed" in message.lower() or "error" in message.lower()
-
-    @patch('requests.Session.request')
-    def test_rate_limit_handling(self, mock_request, github_client):
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_rate_limit_handling(self, mock_request, mock_sleep, api_client):
         """Test rate limit detection and handling."""
         mock_response = Mock()
         mock_response.status_code = 403
         mock_response.headers = {
             "X-RateLimit-Remaining": "0",
-            "X-RateLimit-Reset": str(int(pytest.approx(1234567890)))
+            "X-RateLimit-Reset": "9999999999",
         }
         mock_request.return_value = mock_response
 
         with pytest.raises(RateLimitError):
-            github_client._make_request("GET", "/test")
+            api_client._make_request("GET", "https://api.github.com/test", "test")
 
-    @patch('requests.Session.request')
-    def test_rate_limit_warning(self, mock_request, github_client):
-        """Test rate limit warning when remaining requests are low."""
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_authentication_error(self, mock_request, mock_sleep, api_client):
+        """Test authentication failure raises AuthenticationError."""
         mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.headers = {"X-RateLimit-Remaining": "5"}
-        mock_response.json.return_value = {}
+        mock_response.status_code = 401
+        mock_response.headers = {"X-RateLimit-Remaining": "100"}
         mock_request.return_value = mock_response
 
-        # Should succeed but log warning
-        response = github_client._make_request("GET", "/test")
+        with pytest.raises(AuthenticationError):
+            api_client._make_request("GET", "https://api.github.com/test", "test")
+
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_successful_request(self, mock_request, mock_sleep, api_client):
+        """Test successful API request."""
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.headers = {"X-RateLimit-Remaining": "100"}
+        mock_response.json.return_value = {"data": "test"}
+        mock_request.return_value = mock_response
+
+        response = api_client._make_request(
+            "GET", "https://api.github.com/test", "test"
+        )
         assert response.status_code == 200
 
-    @patch('requests.Session.request')
-    def test_list_org_repositories(self, mock_request, github_client, mock_org, mock_repo_data):
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_get_repositories(
+        self, mock_request, mock_sleep, api_client, mock_org, mock_repo_data
+    ):
         """Test listing organization repositories."""
         mock_response = Mock()
         mock_response.status_code = 200
@@ -180,167 +161,122 @@ class TestGitHubClient:
         mock_response.headers = {"X-RateLimit-Remaining": "100"}
         mock_request.return_value = mock_response
 
-        repos = github_client.list_org_repositories(mock_org)
+        repos = api_client.get_repositories(mock_org)
 
         assert len(repos) == 3
         assert repos[0]["name"] == "repo1"
 
-    @patch('requests.Session.request')
-    def test_list_org_repositories_with_visibility_filter(
-        self,
-        mock_request,
-        github_client,
-        mock_org,
-        mock_repo_data
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_get_repositories_with_filter(
+        self, mock_request, mock_sleep, api_client, mock_org, mock_repo_data
     ):
-        """Test filtering repositories by visibility."""
+        """Test filtering repositories by name."""
         mock_response = Mock()
         mock_response.status_code = 200
         mock_response.json.return_value = mock_repo_data
         mock_response.headers = {"X-RateLimit-Remaining": "100"}
         mock_request.return_value = mock_response
 
-        repos = github_client.list_org_repositories(
-            mock_org,
-            visibility=VisibilityFilter.PRIVATE
-        )
-
-        assert len(repos) == 1
-        assert repos[0]["name"] == "repo1"
-        assert repos[0]["visibility"] == "private"
-
-    @patch('requests.Session.request')
-    def test_list_org_repositories_with_specific_repos(
-        self,
-        mock_request,
-        github_client,
-        mock_org,
-        mock_repo_data
-    ):
-        """Test filtering for specific repository names."""
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = mock_repo_data
-        mock_response.headers = {"X-RateLimit-Remaining": "100"}
-        mock_request.return_value = mock_response
-
-        repos = github_client.list_org_repositories(
-            mock_org,
-            repo_names=["repo1", "repo3"]
+        repos = api_client.get_repositories(
+            mock_org, repo_filter={"repo1", "repo3"}
         )
 
         assert len(repos) == 2
         assert {r["name"] for r in repos} == {"repo1", "repo3"}
 
-    @patch('requests.Session.request')
-    def test_list_collaborators(
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_get_collaborators(
         self,
         mock_request,
-        github_client,
+        mock_sleep,
+        api_client,
         mock_org,
-        mock_collaborator_data
+        mock_collaborator_data,
     ):
         """Test listing repository collaborators."""
-        # Mock collaborators list response
-        mock_collab_response = Mock()
-        mock_collab_response.status_code = 200
-        mock_collab_response.json.return_value = mock_collaborator_data
-        mock_collab_response.headers = {"X-RateLimit-Remaining": "100"}
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = mock_collaborator_data
+        mock_response.headers = {"X-RateLimit-Remaining": "100"}
+        mock_request.return_value = mock_response
 
-        # Mock permission detail responses
-        mock_perm_response = Mock()
-        mock_perm_response.status_code = 200
-        mock_perm_response.json.return_value = {
-            "permission": "admin",
-            "role_name": "admin"
-        }
-        mock_perm_response.headers = {"X-RateLimit-Remaining": "100"}
-
-        mock_request.side_effect = [
-            mock_collab_response,
-            mock_perm_response,
-            mock_perm_response,
-            mock_perm_response
-        ]
-
-        collaborators = github_client.list_collaborators(mock_org, "repo1")
+        collaborators = api_client.get_collaborators(mock_org, "repo1")
 
         assert len(collaborators) == 3
-        assert all(isinstance(c, CollaboratorInfo) for c in collaborators)
-        assert collaborators[0].username == "alice"
+        assert collaborators[0]["login"] == "alice"
 
-    @patch('requests.Session.request')
-    def test_remove_collaborator_dry_run(self, mock_request, github_client, mock_org):
-        """Test removing collaborator in dry-run mode."""
-        # In dry-run mode, no API call should be made
-        result = github_client.remove_collaborator(
-            mock_org,
-            "repo1",
-            "testuser",
-            dry_run=True
-        )
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_get_permission(self, mock_request, mock_sleep, api_client, mock_org):
+        """Test getting collaborator permission level."""
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"permission": "admin"}
+        mock_response.headers = {"X-RateLimit-Remaining": "100"}
+        mock_request.return_value = mock_response
 
-        assert result is True
-        mock_request.assert_not_called()
+        permission = api_client.get_permission(mock_org, "repo1", "alice")
 
-    @patch('requests.Session.request')
-    def test_remove_collaborator_apply(self, mock_request, github_client, mock_org):
-        """Test actually removing a collaborator."""
+        assert permission == "admin"
+
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_remove_collaborator_success(
+        self, mock_request, mock_sleep, api_client, mock_org
+    ):
+        """Test successfully removing a collaborator."""
         mock_response = Mock()
         mock_response.status_code = 204
         mock_response.headers = {"X-RateLimit-Remaining": "100"}
         mock_request.return_value = mock_response
 
-        result = github_client.remove_collaborator(
-            mock_org,
-            "repo1",
-            "testuser",
-            dry_run=False
-        )
+        result = api_client.remove_collaborator(mock_org, "repo1", "testuser")
 
         assert result is True
-        mock_request.assert_called_once()
 
-    @patch('requests.Session.request')
-    def test_check_repo_permissions_admin(self, mock_request, github_client, mock_org):
-        """Test checking repository permissions when user has admin access."""
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_remove_collaborator_not_found(
+        self, mock_request, mock_sleep, api_client, mock_org
+    ):
+        """Test removing a collaborator that doesn't exist (still returns True)."""
         mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {
-            "permissions": {"admin": True, "push": True, "pull": True}
-        }
+        mock_response.status_code = 404
         mock_response.headers = {"X-RateLimit-Remaining": "100"}
         mock_request.return_value = mock_response
 
-        has_admin = github_client.check_repo_permissions(mock_org, "repo1")
+        result = api_client.remove_collaborator(mock_org, "repo1", "testuser")
 
-        assert has_admin is True
+        assert result is True
 
-    @patch('requests.Session.request')
-    def test_check_repo_permissions_no_admin(self, mock_request, github_client, mock_org):
-        """Test checking repository permissions when user lacks admin access."""
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_remove_collaborator_failure(
+        self, mock_request, mock_sleep, api_client, mock_org
+    ):
+        """Test failed collaborator removal."""
         mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {
-            "permissions": {"admin": False, "push": True, "pull": True}
-        }
-        mock_response.headers = {"X-RateLimit-Remaining": "100"}
+        mock_response.status_code = 403
+        mock_response.headers = {"X-RateLimit-Remaining": "50"}
         mock_request.return_value = mock_response
 
-        has_admin = github_client.check_repo_permissions(mock_org, "repo1")
+        result = api_client.remove_collaborator(mock_org, "repo1", "testuser")
 
-        assert has_admin is False
+        assert result is False
 
-    @patch('requests.Session.request')
-    def test_pagination(self, mock_request, github_client):
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_pagination(self, mock_request, mock_sleep, api_client):
         """Test paginated API responses."""
-        # First page
+        # First page with Link header
         mock_response1 = Mock()
         mock_response1.status_code = 200
         mock_response1.json.return_value = [{"id": 1}, {"id": 2}]
         mock_response1.headers = {
             "X-RateLimit-Remaining": "100",
-            "Link": '<https://api.github.com/test?page=2>; rel="next"'
+            "Link": '<https://api.github.com/test?page=2>; rel="next"',
         }
 
         # Second page (last)
@@ -351,19 +287,20 @@ class TestGitHubClient:
 
         mock_request.side_effect = [mock_response1, mock_response2]
 
-        results = github_client._paginate("/test")
+        results = api_client._paginate(
+            "https://api.github.com/test", "test pagination"
+        )
 
         assert len(results) == 3
         assert results[0]["id"] == 1
         assert results[2]["id"] == 3
 
-    @patch('requests.Session.request')
-    def test_request_retry_on_failure(self, mock_request, github_client):
-        """Test retry logic on request failure."""
-        # Fail twice, then succeed
-        mock_response_fail = Mock()
-        mock_response_fail.raise_for_status.side_effect = requests.exceptions.ConnectionError()
-
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_request_retry_on_connection_error(
+        self, mock_request, mock_sleep, api_client
+    ):
+        """Test retry logic on connection failure."""
         mock_response_success = Mock()
         mock_response_success.status_code = 200
         mock_response_success.json.return_value = {}
@@ -372,195 +309,188 @@ class TestGitHubClient:
         mock_request.side_effect = [
             requests.exceptions.ConnectionError(),
             requests.exceptions.ConnectionError(),
-            mock_response_success
+            mock_response_success,
         ]
 
-        response = github_client._make_request("GET", "/test")
+        response = api_client._make_request(
+            "GET", "https://api.github.com/test", "test"
+        )
 
         assert response.status_code == 200
         assert mock_request.call_count == 3
 
+    def test_parse_next_link_with_next(self):
+        """Test parsing Link header with next page."""
+        link = (
+            '<https://api.github.com/test?page=2>; rel="next", '
+            '<https://api.github.com/test?page=5>; rel="last"'
+        )
+        result = GitHubAPIClient._parse_next_link(link)
+        assert result == "https://api.github.com/test?page=2"
 
-class TestCollaboratorCleaner:
-    """Tests for CollaboratorCleaner class."""
+    def test_parse_next_link_without_next(self):
+        """Test parsing Link header without next page."""
+        link = '<https://api.github.com/test?page=5>; rel="last"'
+        result = GitHubAPIClient._parse_next_link(link)
+        assert result is None
 
-    def test_cleaner_initialization(self, github_client, mock_org, allowed_users):
-        """Test cleaner initialization."""
-        cleaner = CollaboratorCleaner(
-            client=github_client,
-            organization=mock_org,
+    def test_parse_next_link_empty(self):
+        """Test parsing empty Link header."""
+        result = GitHubAPIClient._parse_next_link("")
+        assert result is None
+
+
+class TestCollaboratorManager:
+    """Tests for CollaboratorManager class."""
+
+    def test_manager_initialization(self, api_client, allowed_users):
+        """Test manager initialization."""
+        manager = CollaboratorManager(
+            api_client=api_client,
             allowed_users=allowed_users,
-            dry_run=True
+            dry_run=True,
         )
 
-        assert cleaner.organization == mock_org
-        assert cleaner.dry_run is True
-        assert len(cleaner.allowed_users) == 3
+        assert manager.dry_run is True
+        assert len(manager.allowed_users) == 3
 
-    @patch.object(GitHubClient, 'check_repo_permissions')
-    @patch.object(GitHubClient, 'list_collaborators')
-    @patch.object(GitHubClient, 'remove_collaborator')
-    def test_process_repository_with_removals(
+    @patch.object(GitHubAPIClient, "get_permission")
+    @patch.object(GitHubAPIClient, "get_collaborators")
+    def test_process_repository_with_unauthorized(
         self,
-        mock_remove,
-        mock_list_collabs,
-        mock_check_perms,
-        github_client,
-        mock_org,
-        allowed_users
+        mock_get_collabs,
+        mock_get_perm,
+        api_client,
+        allowed_users,
     ):
-        """Test processing a repository with collaborators to remove."""
-        mock_check_perms.return_value = True
-
-        mock_list_collabs.return_value = [
-            CollaboratorInfo(username="alice", permission="admin"),
-            CollaboratorInfo(username="unauthorized_user", permission="read")
+        """Test processing a repository with unauthorized collaborators."""
+        mock_get_collabs.return_value = [
+            {"login": "alice"},
+            {"login": "unauthorized_user"},
         ]
+        mock_get_perm.return_value = "read"
 
-        mock_remove.return_value = True
-
-        cleaner = CollaboratorCleaner(
-            client=github_client,
-            organization=mock_org,
+        manager = CollaboratorManager(
+            api_client=api_client,
             allowed_users=allowed_users,
-            dry_run=True
+            dry_run=True,
         )
 
-        repo = {"name": "test-repo", "full_name": "test-org/test-repo"}
-        result = cleaner.process_repository(repo)
+        repo = {"name": "test-repo", "owner": {"login": "test-org"}}
+        result = manager.process_repository(repo)
 
-        assert result.success is True
-        assert result.collaborators_checked == 2
-        assert result.collaborators_removed == 1  # unauthorized_user
-        assert result.skipped_team_access == 1  # alice
-        assert "unauthorized_user" in result.removed_users
+        assert isinstance(result, RepositoryResult)
+        assert result.name == "test-repo"
+        assert result.authorized_count == 1  # alice
+        assert result.unauthorized_count == 1  # unauthorized_user
 
-    @patch.object(GitHubClient, 'check_repo_permissions')
-    def test_process_repository_no_admin_access(
-        self,
-        mock_check_perms,
-        github_client,
-        mock_org,
-        allowed_users
-    ):
-        """Test processing repository without admin access."""
-        mock_check_perms.return_value = False
-
-        cleaner = CollaboratorCleaner(
-            client=github_client,
-            organization=mock_org,
-            allowed_users=allowed_users,
-            dry_run=True
-        )
-
-        repo = {"name": "test-repo", "full_name": "test-org/test-repo"}
-        result = cleaner.process_repository(repo)
-
-        assert result.success is False
-        assert "permission" in result.error_message.lower()
-
-    @patch.object(GitHubClient, 'check_repo_permissions')
-    @patch.object(GitHubClient, 'list_collaborators')
+    @patch.object(GitHubAPIClient, "get_collaborators")
     def test_process_repository_no_collaborators(
         self,
-        mock_list_collabs,
-        mock_check_perms,
-        github_client,
-        mock_org,
-        allowed_users
+        mock_get_collabs,
+        api_client,
+        allowed_users,
     ):
         """Test processing repository with no collaborators."""
-        mock_check_perms.return_value = True
-        mock_list_collabs.return_value = []
+        mock_get_collabs.return_value = []
 
-        cleaner = CollaboratorCleaner(
-            client=github_client,
-            organization=mock_org,
+        manager = CollaboratorManager(
+            api_client=api_client,
             allowed_users=allowed_users,
-            dry_run=True
+            dry_run=True,
         )
 
-        repo = {"name": "test-repo", "full_name": "test-org/test-repo"}
-        result = cleaner.process_repository(repo)
+        repo = {"name": "test-repo", "owner": {"login": "test-org"}}
+        result = manager.process_repository(repo)
 
-        assert result.success is True
-        assert result.collaborators_checked == 0
-        assert result.collaborators_removed == 0
+        assert result.authorized_count == 0
+        assert result.unauthorized_count == 0
+        assert result.error_count == 0
 
-    @patch.object(GitHubClient, 'list_org_repositories')
-    @patch.object(CollaboratorCleaner, 'process_repository')
-    @patch('builtins.input', return_value='y')
-    def test_run_with_multiple_repos(
+    @patch.object(GitHubAPIClient, "remove_collaborator")
+    @patch.object(GitHubAPIClient, "get_permission")
+    @patch.object(GitHubAPIClient, "get_collaborators")
+    def test_process_repository_dry_run_no_removal(
         self,
-        mock_input,
-        mock_process_repo,
-        mock_list_repos,
-        github_client,
-        mock_org,
+        mock_get_collabs,
+        mock_get_perm,
+        mock_remove,
+        api_client,
         allowed_users,
-        mock_repo_data
     ):
-        """Test running cleanup on multiple repositories."""
-        mock_list_repos.return_value = mock_repo_data
+        """Test that dry run doesn't call remove."""
+        mock_get_collabs.return_value = [{"login": "unauthorized_user"}]
+        mock_get_perm.return_value = "read"
 
-        mock_process_repo.side_effect = [
-            ProcessingResult(
-                repo_name="repo1",
-                success=True,
-                collaborators_checked=2,
-                collaborators_removed=1
-            ),
-            ProcessingResult(
-                repo_name="repo2",
-                success=True,
-                collaborators_checked=1,
-                collaborators_removed=0
-            ),
-            ProcessingResult(
-                repo_name="repo3",
-                success=False,
-                error_message="No admin access"
-            )
-        ]
-
-        cleaner = CollaboratorCleaner(
-            client=github_client,
-            organization=mock_org,
+        manager = CollaboratorManager(
+            api_client=api_client,
             allowed_users=allowed_users,
-            dry_run=True
+            dry_run=True,
         )
 
-        report = cleaner.run(confirm=True)
+        repo = {"name": "test-repo", "owner": {"login": "test-org"}}
+        result = manager.process_repository(repo)
 
-        assert report.total_repos == 3
-        assert report.repos_processed == 2
-        assert report.repos_skipped == 1
-        assert report.total_collaborators_checked == 3
-        assert report.total_collaborators_removed == 1
+        mock_remove.assert_not_called()
+        assert result.unauthorized_count == 1
+        unauthorized = [c for c in result.collaborators if not c.is_authorized]
+        assert len(unauthorized) == 1
+        assert unauthorized[0].removal_status == "would_remove"
 
-    @patch.object(GitHubClient, 'list_org_repositories')
-    @patch('builtins.input', return_value='n')
-    def test_run_cancelled_by_user(
+    @patch.object(GitHubAPIClient, "remove_collaborator")
+    @patch.object(GitHubAPIClient, "get_permission")
+    @patch.object(GitHubAPIClient, "get_collaborators")
+    def test_process_repository_apply_mode(
         self,
-        mock_input,
-        mock_list_repos,
-        github_client,
-        mock_org,
+        mock_get_collabs,
+        mock_get_perm,
+        mock_remove,
+        api_client,
         allowed_users,
-        mock_repo_data
     ):
-        """Test that operation can be cancelled by user."""
-        mock_list_repos.return_value = mock_repo_data
+        """Test that apply mode calls remove for unauthorized users."""
+        mock_get_collabs.return_value = [{"login": "unauthorized_user"}]
+        mock_get_perm.return_value = "read"
+        mock_remove.return_value = True
 
-        cleaner = CollaboratorCleaner(
-            client=github_client,
-            organization=mock_org,
+        manager = CollaboratorManager(
+            api_client=api_client,
             allowed_users=allowed_users,
-            dry_run=True
+            dry_run=False,
         )
 
-        with pytest.raises(SystemExit):
-            cleaner.run(confirm=True)
+        repo = {"name": "test-repo", "owner": {"login": "test-org"}}
+        result = manager.process_repository(repo, confirm_removals=False)
+
+        mock_remove.assert_called_once_with(
+            "test-org", "test-repo", "unauthorized_user"
+        )
+        unauthorized = [c for c in result.collaborators if not c.is_authorized]
+        assert unauthorized[0].removal_status == "removed"
+
+    @patch.object(GitHubAPIClient, "get_permission")
+    @patch.object(GitHubAPIClient, "get_collaborators")
+    def test_process_repository_permission_error(
+        self,
+        mock_get_collabs,
+        mock_get_perm,
+        api_client,
+        allowed_users,
+    ):
+        """Test handling when permission check fails."""
+        mock_get_collabs.return_value = [{"login": "testuser"}]
+        mock_get_perm.return_value = None  # Permission check failed
+
+        manager = CollaboratorManager(
+            api_client=api_client,
+            allowed_users=allowed_users,
+            dry_run=True,
+        )
+
+        repo = {"name": "test-repo", "owner": {"login": "test-org"}}
+        result = manager.process_repository(repo)
+
+        assert result.error_count == 1
 
 
 class TestUtilityFunctions:
@@ -573,7 +503,7 @@ class TestUtilityFunctions:
             "alice\n"
             "bob\n"
             "# This is a comment\n"
-            "charlie  # inline comment\n"
+            "charlie  extra_stuff\n"
             "\n"  # blank line
             "dave\n"
         )
@@ -594,34 +524,35 @@ class TestUtilityFunctions:
             load_allowed_users(non_existent)
 
     def test_load_allowed_users_empty_file(self, tmp_path):
-        """Test loading from empty file."""
+        """Test loading from file with only comments."""
         empty_file = tmp_path / "empty.txt"
         empty_file.write_text("# Only comments\n\n  \n")
 
-        with pytest.raises(ValueError, match="No usernames"):
+        with pytest.raises(ValueError, match="No allowed users"):
             load_allowed_users(empty_file)
 
-    def test_load_allowed_users_case_insensitive(self, tmp_path):
-        """Test that usernames are stored lowercase."""
+    def test_load_allowed_users_preserves_case(self, tmp_path):
+        """Test that usernames are stored as-is (case preserved)."""
         allowed_file = tmp_path / "allowed.txt"
         allowed_file.write_text("Alice\nBOB\nChArLiE\n")
 
         users = load_allowed_users(allowed_file)
 
-        assert "alice" in users
-        assert "bob" in users
-        assert "charlie" in users
-        assert "Alice" not in users  # Original case not preserved
+        assert "Alice" in users
+        assert "BOB" in users
+        assert "ChArLiE" in users
 
     def test_parse_arguments_minimal(self):
         """Test parsing minimal required arguments."""
         test_args = [
             "github_cleanup.py",
-            "--org", "myorg",
-            "--allowed-file", "allowed.txt"
+            "--org",
+            "myorg",
+            "--allowed-file",
+            "allowed.txt",
         ]
 
-        with patch('sys.argv', test_args):
+        with patch("sys.argv", test_args):
             args = parse_arguments()
 
         assert args.org == "myorg"
@@ -634,18 +565,24 @@ class TestUtilityFunctions:
         """Test parsing all arguments."""
         test_args = [
             "github_cleanup.py",
-            "--org", "myorg",
-            "--allowed-file", "allowed.txt",
-            "--token", "ghp_token",
-            "--repos", "repo1,repo2,repo3",
-            "--visibility", "private",
+            "--org",
+            "myorg",
+            "--allowed-file",
+            "allowed.txt",
+            "--token",
+            "ghp_token",
+            "--repos",
+            "repo1,repo2,repo3",
+            "--visibility",
+            "private",
             "--apply",
             "--yes",
-            "--output", "report.json",
-            "--verbose"
+            "--output",
+            "report.json",
+            "--verbose",
         ]
 
-        with patch('sys.argv', test_args):
+        with patch("sys.argv", test_args):
             args = parse_arguments()
 
         assert args.org == "myorg"
@@ -661,147 +598,129 @@ class TestUtilityFunctions:
 class TestDataClasses:
     """Tests for data classes."""
 
-    def test_collaborator_info_str(self):
-        """Test CollaboratorInfo string representation."""
+    def test_collaborator_info(self):
+        """Test CollaboratorInfo data class."""
         collab = CollaboratorInfo(
             username="alice",
             permission="admin",
-            role_name="Owner",
-            is_direct=True
-        )
-
-        str_repr = str(collab)
-
-        assert "alice" in str_repr
-        assert "admin" in str_repr
-        assert "Owner" in str_repr
-        assert "direct" in str_repr
-
-    def test_processing_result(self):
-        """Test ProcessingResult data class."""
-        result = ProcessingResult(
             repo_name="test-repo",
-            success=True,
-            collaborators_checked=5,
-            collaborators_removed=2,
-            removed_users=["user1", "user2"]
+            is_authorized=True,
         )
 
-        assert result.repo_name == "test-repo"
-        assert result.success is True
-        assert len(result.removed_users) == 2
+        assert collab.username == "alice"
+        assert collab.permission == "admin"
+        assert collab.repo_name == "test-repo"
+        assert collab.is_authorized is True
+        assert collab.removal_status is None
+        assert collab.error is None
 
-    def test_cleanup_report_to_dict(self):
-        """Test CleanupReport to_dict serialization."""
-        report = CleanupReport(
-            organization="test-org",
-            total_repos=10,
-            repos_processed=8,
-            repos_skipped=2,
+    def test_collaborator_info_with_removal(self):
+        """Test CollaboratorInfo with removal status."""
+        collab = CollaboratorInfo(
+            username="baduser",
+            permission="read",
+            repo_name="test-repo",
+            is_authorized=False,
+            removal_status="removed",
+        )
+
+        assert collab.is_authorized is False
+        assert collab.removal_status == "removed"
+
+    def test_repository_result(self):
+        """Test RepositoryResult data class."""
+        result = RepositoryResult(
+            name="test-repo",
+            visibility="private",
+            unauthorized_count=2,
+            authorized_count=3,
+            error_count=0,
+            collaborators=[],
+        )
+
+        assert result.name == "test-repo"
+        assert result.visibility == "private"
+        assert result.unauthorized_count == 2
+        assert result.authorized_count == 3
+
+    def test_summary_report(self):
+        """Test SummaryReport data class."""
+        report = SummaryReport(
+            total_repos_processed=10,
+            total_repos_with_errors=2,
             total_collaborators_checked=25,
-            total_collaborators_removed=5,
-            total_team_access_preserved=20,
-            dry_run=True
+            total_unauthorized_found=5,
+            total_removed=3,
+            total_removal_failures=1,
+            repositories=[],
         )
 
-        report_dict = report.to_dict()
-
-        assert report_dict["organization"] == "test-org"
-        assert report_dict["total_repos"] == 10
-        assert report_dict["dry_run"] is True
-        assert "results" in report_dict
-
-
-class TestVisibilityFilter:
-    """Tests for VisibilityFilter enum."""
-
-    def test_visibility_filter_values(self):
-        """Test that all visibility filter values are correct."""
-        assert VisibilityFilter.ALL.value == "all"
-        assert VisibilityFilter.PRIVATE.value == "private"
-        assert VisibilityFilter.PUBLIC.value == "public"
-        assert VisibilityFilter.INTERNAL.value == "internal"
-
-    def test_visibility_filter_from_string(self):
-        """Test creating VisibilityFilter from string."""
-        vis_filter = VisibilityFilter("private")
-        assert vis_filter == VisibilityFilter.PRIVATE
+        assert report.total_repos_processed == 10
+        assert report.total_repos_with_errors == 2
+        assert report.total_collaborators_checked == 25
+        assert report.total_unauthorized_found == 5
+        assert report.total_removed == 3
 
 
 class TestEdgeCases:
     """Tests for edge cases and error scenarios."""
 
-    @patch.object(GitHubClient, 'list_org_repositories')
-    @patch('builtins.input', return_value='y')
-    def test_empty_repository_list(
+    @patch.object(GitHubAPIClient, "get_collaborators")
+    def test_api_error_returns_empty_collaborators(
         self,
-        mock_input,
-        mock_list_repos,
-        github_client,
-        mock_org,
-        allowed_users
+        mock_get_collabs,
+        api_client,
+        allowed_users,
     ):
-        """Test handling when no repositories are found."""
-        mock_list_repos.return_value = []
+        """Test handling when get_collaborators returns empty due to error."""
+        mock_get_collabs.return_value = []
 
-        cleaner = CollaboratorCleaner(
-            client=github_client,
-            organization=mock_org,
+        manager = CollaboratorManager(
+            api_client=api_client,
             allowed_users=allowed_users,
-            dry_run=True
+            dry_run=True,
         )
 
-        report = cleaner.run()
+        repo = {"name": "test-repo", "owner": {"login": "test-org"}}
+        result = manager.process_repository(repo)
 
-        assert report.total_repos == 0
-        assert report.repos_processed == 0
+        assert result.unauthorized_count == 0
+        assert result.authorized_count == 0
 
-    @patch.object(GitHubClient, 'check_repo_permissions')
-    @patch.object(GitHubClient, 'list_collaborators')
-    def test_api_error_during_processing(
-        self,
-        mock_list_collabs,
-        mock_check_perms,
-        github_client,
-        mock_org,
-        allowed_users
-    ):
-        """Test handling API errors during repository processing."""
-        mock_check_perms.return_value = True
-        mock_list_collabs.side_effect = GitHubAPIError("API Error")
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_server_error_retry(self, mock_request, mock_sleep, api_client):
+        """Test retry on 500 server error."""
+        mock_response_500 = Mock()
+        mock_response_500.status_code = 500
+        mock_response_500.headers = {"X-RateLimit-Remaining": "100"}
 
-        cleaner = CollaboratorCleaner(
-            client=github_client,
-            organization=mock_org,
-            allowed_users=allowed_users,
-            dry_run=True
+        mock_response_200 = Mock()
+        mock_response_200.status_code = 200
+        mock_response_200.headers = {"X-RateLimit-Remaining": "100"}
+        mock_response_200.json.return_value = {}
+
+        mock_request.side_effect = [mock_response_500, mock_response_200]
+
+        response = api_client._make_request(
+            "GET", "https://api.github.com/test", "test"
         )
+        assert response.status_code == 200
 
-        repo = {"name": "test-repo", "full_name": "test-org/test-repo"}
-        result = cleaner.process_repository(repo)
+    @patch("github_cleanup.time.sleep")
+    @patch("requests.Session.request")
+    def test_403_non_rate_limit(self, mock_request, mock_sleep, api_client):
+        """Test 403 that is not a rate limit (remaining > 0) returns response."""
+        mock_response = Mock()
+        mock_response.status_code = 403
+        mock_response.headers = {"X-RateLimit-Remaining": "50"}
+        mock_request.return_value = mock_response
 
-        assert result.success is False
-        assert result.error_message is not None
-
-    def test_case_insensitive_username_matching(
-        self,
-        github_client,
-        mock_org
-    ):
-        """Test that username matching is case-insensitive."""
-        allowed_users = {"alice", "bob"}  # lowercase
-
-        cleaner = CollaboratorCleaner(
-            client=github_client,
-            organization=mock_org,
-            allowed_users=allowed_users,
-            dry_run=True
+        response = api_client._make_request(
+            "GET", "https://api.github.com/test", "test"
         )
-
-        # Both should match even with different cases
-        assert "alice" in cleaner.allowed_users
-        assert "ALICE".lower() in cleaner.allowed_users
+        assert response.status_code == 403
 
 
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])
